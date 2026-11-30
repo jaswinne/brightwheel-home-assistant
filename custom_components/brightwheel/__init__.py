@@ -34,6 +34,19 @@ async def async_setup_entry(hass: HomeAssistant, entry: BrightwheelConfigEntry) 
     await coordinator.async_config_entry_first_refresh()
     entry.runtime_data = coordinator
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+
+    # Reload only when the options change (token updates modify entry.data).
+    options_at_setup = dict(entry.options)
+
+    async def _async_options_updated(
+        hass: HomeAssistant, updated_entry: BrightwheelConfigEntry
+    ) -> None:
+        """Reload the entry if its options changed."""
+        if dict(updated_entry.options) != options_at_setup:
+            hass.config_entries.async_schedule_reload(updated_entry.entry_id)
+
+    entry.async_on_unload(entry.add_update_listener(_async_options_updated))
+
     return True
 
 

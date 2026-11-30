@@ -17,7 +17,7 @@ from homeassistant.util import dt as dt_util
 
 from .api import BrightwheelApi, BrightwheelAuthError, BrightwheelError
 from .const import DOMAIN, HISTORY_DAYS, SCAN_INTERVAL
-from .data import StudentData, sort_activities
+from .data import StudentData, profile_photo_url, sort_activities
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -70,6 +70,11 @@ class BrightwheelCoordinator(DataUpdateCoordinator[dict[str, StudentData]]):
                     self._school_names[school_id] = (
                         await self.api.async_get_school_name(school_id)
                     )
+                _LOGGER.debug(
+                    "profile_photo type for %s: %s",
+                    student_id,
+                    type(student.get("profile_photo")).__name__,
+                )
                 result[student_id] = StudentData(
                     student_id=student_id,
                     name=name,
@@ -77,6 +82,7 @@ class BrightwheelCoordinator(DataUpdateCoordinator[dict[str, StudentData]]):
                     school_id=school_id,
                     school_name=self._school_names.get(school_id),
                     enrollment_status=student.get("enrollment_status"),
+                    profile_photo_url=profile_photo_url(student),
                 )
         except BrightwheelAuthError as err:
             raise ConfigEntryAuthFailed("Brightwheel login expired") from err

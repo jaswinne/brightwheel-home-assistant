@@ -28,6 +28,23 @@ class StudentData:
     school_id: str | None = None
     school_name: str | None = None
     enrollment_status: str | None = None
+    profile_photo_url: str | None = None
+
+
+def profile_photo_url(student: dict[str, Any]) -> str | None:
+    """URL of the student's profile photo (string, or a dict of sizes)."""
+    value = student.get("profile_photo")
+    if isinstance(value, str):
+        return value if value.startswith("http") else None
+    if isinstance(value, dict):
+        for key in ("url", "original", "large", "medium", "thumb"):
+            url = value.get(key)
+            if isinstance(url, str) and url.startswith("http"):
+                return url
+        for url in value.values():
+            if isinstance(url, str) and url.startswith("http"):
+                return url
+    return None
 
 
 def activity_time(activity: dict[str, Any]) -> datetime | None:

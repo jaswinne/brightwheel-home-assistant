@@ -11,7 +11,16 @@ from typing import Any
 
 import voluptuous as vol
 
-from homeassistant.config_entries import SOURCE_REAUTH, ConfigFlow, ConfigFlowResult
+from homeassistant.config_entries import (
+    SOURCE_REAUTH,
+    ConfigEntry,
+    ConfigEntryState,
+    ConfigFlow,
+    ConfigFlowResult,
+    OptionsFlow,
+)
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import entity_registry as er, selector
 from homeassistant.helpers.aiohttp_client import async_create_clientsession
 from homeassistant.helpers.selector import (
     TextSelector,
@@ -35,6 +44,7 @@ from .const import (
     CONF_TOKEN,
     DOMAIN,
 )
+from .photo_source import CONF_PHOTO_SOURCE, CONF_PHOTO_SOURCES
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -45,6 +55,12 @@ class BrightwheelConfigFlow(ConfigFlow, domain=DOMAIN):
     """Handle a config flow for Brightwheel (email, password, emailed code)."""
 
     VERSION = 1
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry: ConfigEntry) -> OptionsFlow:
+        """Return the options flow."""
+        return BrightwheelOptionsFlow()
 
     def __init__(self) -> None:
         """Initialize; credentials live only in memory during the flow."""
@@ -197,4 +213,85 @@ class BrightwheelConfigFlow(ConfigFlow, domain=DOMAIN):
             data_schema=vol.Schema({vol.Required(CONF_PASSWORD): PASSWORD_SELECTOR}),
             description_placeholders={"email": self._email},
             errors=errors,
+        )
+
+
+def _photo_students(
+    hass: HomeAssistant, entry: ConfigEntry
+) -> list[tuple[str, str, str | None]]:
+    """Return (student id, name, entity id of the own photo) sorted by name."""
+    registry = er.async_get(hass)
+    return sorted(
+        (
+            student_id,
+            student.name,
+            registry.async_get_entity_id(
+                "image", DOMAIN, f"{student_id}_profile_photo"
+            ),
+        )
+        for student_id, student in entry.runtime_data.data.items()
+    )
+
+
+class BrightwheelOptionsFlow(OptionsFlow):
+    """Options: pick the photo source of each student."""
+
+    def __init__(self) -> None:
+        """Initialize."""
+        self._photo_sources: dict[str, str] | None = None
+        self._photo_index = 0
+
+    async def async_step_init(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Start with the photo sources."""
+        return await self.async_step_photos(user_input)
+
+    async def async_step_photos(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Pick the photo source of one student per form."""
+        if self.config_entry.state is not ConfigEntryState.LOADED:
+            return self.async_abort(reason="not_loaded")
+        students = _photo_students(self.hass, self.config_entry)
+        if not students:
+            return self.async_abort(reason="no_students")
+        if self._photo_sources is None:
+            self._photo_sources = dict(
+                self.config_entry.options.get(CONF_PHOTO_SOURCES, {})
+            )
+        if user_input is not None:
+            student_id = students[self._photo_index][0]
+            if source := user_input.get(CONF_PHOTO_SOURCE):
+                self._photo_sources[student_id] = source
+            else:
+                self._photo_sources.pop(student_id, None)
+            self._photo_index += 1
+        if self._photo_index >= len(students):
+            return self.async_create_entry(
+                data={
+                    **self.config_entry.options,
+                    CONF_PHOTO_SOURCES: self._photo_sources,
+                }
+            )
+        student_id, name, own_entity_id = students[self._photo_index]
+        return self.async_show_form(
+            step_id="photos",
+            data_schema=vol.Schema(
+                {
+                    vol.Optional(
+                        CONF_PHOTO_SOURCE,
+                        description={
+                            "suggested_value": self._photo_sources.get(student_id)
+                        },
+                    ): selector.EntitySelector(
+                        selector.EntitySelectorConfig(
+                            domain="image",
+                            exclude_entities=[own_entity_id] if own_entity_id else [],
+                        )
+                    ),
+                }
+            ),
+            description_placeholders={"student": name},
+            last_step=self._photo_index == len(students) - 1,
         )

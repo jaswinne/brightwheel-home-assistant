@@ -19,11 +19,21 @@ A Home Assistant custom integration for [Brightwheel](https://mybrightwheel.com/
 | `sensor` Last check-in / Last check-out | Timestamp, attribute `by` |
 | `sensor` Latest activity | Type of the newest activity; attributes `time`, `note`, `by`, `today` (today's activities) |
 | `image` Latest photo | Newest photo from the last 14 days |
+| `image` Profile photo | The child's Brightwheel profile photo, or the picture of another image entity (see Photo source) |
 | `event` Activity | Fires for each new activity: `check_in`, `check_out`, `photo`, `video`, `note`, `other` (attributes `time`, `note`, `by`; the photo itself is only available through the Latest photo image entity) |
 
 Each child is a device; its model shows the school (name from the guardian's school invites if Brightwheel returns it, else the school id) and the enrollment status when it is not "Active". A child enrolled at two schools appears twice; disable the device you don't need.
 
 All children of the account are added, one device each. Data is polled every 5 minutes.
+
+## Photo source
+
+Each child's **Profile photo** can show the picture of any other `image` entity instead of Brightwheel's own profile photo (for example `image.jane_doe_photo` from another integration).
+
+1. Settings → Devices & services → Brightwheel → **Configure**
+2. For each child, pick an image entity, or leave the field empty to use the Brightwheel profile photo. Home Assistant shows one form per child.
+
+The Profile photo entity then serves the picked entity's picture and follows it when it changes; its attribute `photo_source` names the picked entity. Chains of photo sources are followed. A source that loops back to the entity itself is ignored, with one warning in the log. Changing the options reloads the integration. The Latest photo entity is not affected.
 
 ## Installation
 
