@@ -31,6 +31,16 @@ class StudentData:
     profile_photo_url: str | None = None
 
 
+def school_label(
+    school_id: str | None, school_name: str | None, status: str | None
+) -> str | None:
+    """School name for the device, with the enrollment status if not active."""
+    label = school_name or (f"School {school_id[:8]}" if school_id else None)
+    if label and status and status.lower() != "active":
+        label = f"{label} ({status})"
+    return label
+
+
 def profile_photo_url(student: dict[str, Any]) -> str | None:
     """URL of the student's profile photo (string, or a dict of sizes)."""
     value = student.get("profile_photo")

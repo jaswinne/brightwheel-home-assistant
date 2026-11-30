@@ -30,10 +30,14 @@ All children of the account are added, one device each. Data is polled every 5 m
 
 Each child's **Profile photo** can show the picture of any other `image` entity instead of Brightwheel's own profile photo (for example `image.jane_doe_photo` from another integration).
 
-1. Settings → Devices & services → Brightwheel → **Configure**
+1. Settings → Devices & services → Brightwheel → **Configure** → **Photo sources**
 2. For each child, pick an image entity, or leave the field empty to use the Brightwheel profile photo. All children are on one form, each field labelled with the device name; children whose device is disabled are not listed.
 
 The Profile photo entity then serves the picked entity's picture and follows it when it changes; its attribute `photo_source` names the picked entity. Chains of photo sources are followed. A source that loops back to the entity itself is ignored, with one warning in the log. Changing the options reloads the integration. The Latest photo entity is not affected.
+
+## Students
+
+An account can list children who no longer attend (for example a graduated enrollment). Settings → Devices & services → Brightwheel → **Configure** → **Students** shows every child on the account with the school and, if not active, the enrollment status. Unchecked children get no device and no entities, and no activities are fetched for them; their existing device is removed when you save. At least one child must stay checked. Children added to the account later are set up automatically. A device whose child is no longer on the account can also be removed with **Delete** on the device page.
 
 ## Installation
 

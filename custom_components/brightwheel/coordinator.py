@@ -16,8 +16,8 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 from homeassistant.util import dt as dt_util
 
 from .api import BrightwheelApi, BrightwheelAuthError, BrightwheelError
-from .const import DOMAIN, HISTORY_DAYS, SCAN_INTERVAL
-from .data import StudentData, profile_photo_url, sort_activities
+from .const import CONF_EXCLUDED_STUDENTS, DOMAIN, HISTORY_DAYS, SCAN_INTERVAL
+from .data import StudentData, profile_photo_url, school_label, sort_activities
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -46,9 +46,12 @@ class BrightwheelCoordinator(DataUpdateCoordinator[dict[str, StudentData]]):
         self.api = api
         self._students: list[dict[str, Any]] = []
         self._school_names: dict[str, str | None] = {}
+        # Every student on the account (id -> "name – school"), for the options.
+        self.all_students: dict[str, str] = {}
 
     async def _async_update_data(self) -> dict[str, StudentData]:
-        """Fetch recent activities for every student."""
+        """Fetch recent activities for every student that is set up."""
+        excluded = set(self.config_entry.options.get(CONF_EXCLUDED_STUDENTS, []))
         try:
             if not self._students:
                 self._students = await self.api.async_get_students()
@@ -60,7 +63,6 @@ class BrightwheelCoordinator(DataUpdateCoordinator[dict[str, StudentData]]):
             result: dict[str, StudentData] = {}
             for student in self._students:
                 student_id = str(student["object_id"])
-                activities = await self.api.async_get_activities(student_id, start, end)
                 name = (
                     f"{student.get('first_name') or ''} "
                     f"{student.get('last_name') or ''}"
@@ -70,6 +72,17 @@ class BrightwheelCoordinator(DataUpdateCoordinator[dict[str, StudentData]]):
                     self._school_names[school_id] = (
                         await self.api.async_get_school_name(school_id)
                     )
+                school = school_label(
+                    school_id,
+                    self._school_names.get(school_id),
+                    student.get("enrollment_status"),
+                )
+                self.all_students[student_id] = (
+                    f"{name} – {school}" if school else name
+                )
+                if student_id in excluded:
+                    continue
+                activities = await self.api.async_get_activities(student_id, start, end)
                 _LOGGER.debug(
                     "profile_photo type for %s: %s",
                     student_id,

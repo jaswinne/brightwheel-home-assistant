@@ -7,10 +7,18 @@ from __future__ import annotations
 
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.aiohttp_client import async_create_clientsession
 
 from .api import BrightwheelApi
-from .const import CONF_COOKIE, CONF_CSRF, CONF_GUARDIAN_ID, CONF_TOKEN
+from .const import (
+    CONF_COOKIE,
+    CONF_CSRF,
+    CONF_EXCLUDED_STUDENTS,
+    CONF_GUARDIAN_ID,
+    CONF_TOKEN,
+    DOMAIN,
+)
 from .coordinator import BrightwheelConfigEntry, BrightwheelCoordinator
 
 PLATFORMS = [
@@ -33,6 +41,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: BrightwheelConfigEntry) 
     coordinator = BrightwheelCoordinator(hass, entry, api)
     await coordinator.async_config_entry_first_refresh()
     entry.runtime_data = coordinator
+    _remove_excluded_devices(hass, entry)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
     # Reload only when the options change (token updates modify entry.data).
@@ -53,3 +62,28 @@ async def async_setup_entry(hass: HomeAssistant, entry: BrightwheelConfigEntry) 
 async def async_unload_entry(hass: HomeAssistant, entry: BrightwheelConfigEntry) -> bool:
     """Unload a config entry."""
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+
+
+def _student_ids(device: dr.DeviceEntry) -> set[str]:
+    """Return the student ids a device stands for."""
+    return {identifier for domain, identifier in device.identifiers if domain == DOMAIN}
+
+
+def _remove_excluded_devices(hass: HomeAssistant, entry: BrightwheelConfigEntry) -> None:
+    """Remove the devices of students the user left out in the options."""
+    excluded = set(entry.options.get(CONF_EXCLUDED_STUDENTS, []))
+    if not excluded:
+        return
+    registry = dr.async_get(hass)
+    for device in dr.async_entries_for_config_entry(registry, entry.entry_id):
+        if _student_ids(device) & excluded:
+            registry.async_update_device(
+                device.id, remove_config_entry_id=entry.entry_id
+            )
+
+
+async def async_remove_config_entry_device(
+    hass: HomeAssistant, entry: BrightwheelConfigEntry, device: dr.DeviceEntry
+) -> bool:
+    """Allow deleting a device whose student is not set up (any more)."""
+    return not _student_ids(device) & set(entry.runtime_data.data or {})

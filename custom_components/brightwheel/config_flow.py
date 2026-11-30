@@ -22,6 +22,10 @@ from homeassistant.config_entries import (
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.aiohttp_client import async_create_clientsession
 from homeassistant.helpers.selector import (
+    SelectOptionDict,
+    SelectSelector,
+    SelectSelectorConfig,
+    SelectSelectorMode,
     TextSelector,
     TextSelectorConfig,
     TextSelectorType,
@@ -38,8 +42,10 @@ from .const import (
     CONF_COOKIE,
     CONF_CSRF,
     CONF_EMAIL,
+    CONF_EXCLUDED_STUDENTS,
     CONF_GUARDIAN_ID,
     CONF_PASSWORD,
+    CONF_STUDENTS,
     CONF_TOKEN,
     DOMAIN,
 )
@@ -237,13 +243,60 @@ def _photo_students(
 
 
 class BrightwheelOptionsFlow(OptionsFlow):
-    """Options: pick the photo source of each student."""
+    """Options: which students are set up, and their photo sources."""
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Start with the photo sources."""
-        return await self.async_step_photos(user_input)
+        """Show the options menu."""
+        return self.async_show_menu(step_id="init", menu_options=["students", "photos"])
+
+    async def async_step_students(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Choose which students of the account are set up."""
+        if self.config_entry.state is not ConfigEntryState.LOADED:
+            return self.async_abort(reason="not_loaded")
+        students = self.config_entry.runtime_data.all_students
+        if not students:
+            return self.async_abort(reason="no_students")
+        excluded = set(self.config_entry.options.get(CONF_EXCLUDED_STUDENTS, []))
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            selected = set(user_input.get(CONF_STUDENTS) or [])
+            if not selected:
+                errors["base"] = "no_student_selected"
+            else:
+                return self.async_create_entry(
+                    data={
+                        **self.config_entry.options,
+                        CONF_EXCLUDED_STUDENTS: sorted(set(students) - selected),
+                    }
+                )
+        options = [
+            SelectOptionDict(value=student_id, label=label)
+            for student_id, label in sorted(
+                students.items(), key=lambda item: item[1].casefold()
+            )
+        ]
+        return self.async_show_form(
+            step_id="students",
+            data_schema=vol.Schema(
+                {
+                    vol.Optional(
+                        CONF_STUDENTS,
+                        default=[sid for sid in students if sid not in excluded],
+                    ): SelectSelector(
+                        SelectSelectorConfig(
+                            options=options,
+                            multiple=True,
+                            mode=SelectSelectorMode.LIST,
+                        )
+                    ),
+                }
+            ),
+            errors=errors,
+        )
 
     async def async_step_photos(
         self, user_input: dict[str, Any] | None = None

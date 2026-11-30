@@ -82,6 +82,20 @@
   },
   "options": {
     "step": {
+      "init": {
+        "title": "Options",
+        "menu_options": {
+          "students": "Students",
+          "photos": "Photo sources"
+        }
+      },
+      "students": {
+        "title": "Students",
+        "description": "Students set up in Home Assistant. Unchecked students get no device and no entities, and their existing device is removed. New students on the account are added automatically.",
+        "data": {
+          "students": "Students"
+        }
+      },
       "photos": {
         "title": "Photo sources",
         "description": "One picture source per student. Leave a field empty to use this integration's own photo, or pick another image entity to show its picture instead. Students whose device is disabled are not listed."
@@ -90,6 +104,9 @@
     "abort": {
       "not_loaded": "The integration is not loaded. Try again once it runs.",
       "no_students": "No students found."
+    },
+    "error": {
+      "no_student_selected": "Keep at least one student."
     }
   }
 }

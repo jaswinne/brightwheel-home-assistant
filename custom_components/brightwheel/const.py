@@ -14,6 +14,8 @@ CONF_TOKEN = "token"
 CONF_COOKIE = "cookie"
 CONF_CSRF = "csrf"
 CONF_GUARDIAN_ID = "guardian_id"
+CONF_EXCLUDED_STUDENTS = "excluded_students"
+CONF_STUDENTS = "students"
 
 SCAN_INTERVAL = timedelta(minutes=5)
 HISTORY_DAYS = 14

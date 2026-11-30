@@ -11,7 +11,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
 from .coordinator import BrightwheelCoordinator
-from .data import StudentData
+from .data import StudentData, school_label
 
 
 class BrightwheelEntity(CoordinatorEntity[BrightwheelCoordinator]):
@@ -51,10 +51,6 @@ def _school_label(student: StudentData | None) -> str | None:
     """School name for the device, with the enrollment status if not active."""
     if student is None:
         return None
-    label = student.school_name or (
-        f"School {student.school_id[:8]}" if student.school_id else None
+    return school_label(
+        student.school_id, student.school_name, student.enrollment_status
     )
-    status = student.enrollment_status
-    if label and status and status.lower() != "active":
-        label = f"{label} ({status})"
-    return label
