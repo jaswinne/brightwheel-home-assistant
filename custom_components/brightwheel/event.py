@@ -12,9 +12,12 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from .coordinator import BrightwheelConfigEntry, BrightwheelCoordinator
 from .data import (
     EVENT_TYPES,
+    activity_details,
     activity_time,
     actor_name,
     event_type,
+    friendly_type,
+    image_url,
 )
 from .entity import BrightwheelEntity
 
@@ -63,9 +66,15 @@ class BrightwheelActivityEvent(BrightwheelEntity, EventEntity):
                 self._trigger_event(
                     event_type(activity),
                     {
+                        "activity_id": str(activity["object_id"]),
+                        "action_type": activity.get("action_type"),
+                        "friendly_type": friendly_type(activity),
+                        "student_name": student.name,
                         "time": when.isoformat() if when else None,
+                        "details": activity_details(activity),
                         "note": activity.get("note"),
                         "by": actor_name(activity),
+                        "photo_url": image_url(activity),
                     },
                 )
         self.async_write_ha_state()

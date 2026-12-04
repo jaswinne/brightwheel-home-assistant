@@ -15,7 +15,18 @@ from .const import MAX_TODAY_ACTIVITIES
 
 CHECKIN = "ac_checkin"
 
-EVENT_TYPES = ["check_in", "check_out", "photo", "video", "note", "other"]
+EVENT_TYPES = [
+    "check_in",
+    "check_out",
+    "potty",
+    "food",
+    "nap",
+    "photo",
+    "video",
+    "note",
+    "incident",
+    "other",
+]
 
 
 @dataclass
@@ -151,9 +162,69 @@ def event_type(activity: dict[str, Any]) -> str:
         if state is None:
             return "other"
         return "check_in" if state else "check_out"
-    return {"ac_photo": "photo", "ac_video": "video", "ac_note": "note"}.get(
-        str(action), "other"
-    )
+    return {
+        "ac_potty": "potty",
+        "ac_food": "food",
+        "ac_nap": "nap",
+        "ac_photo": "photo",
+        "ac_video": "video",
+        "ac_note": "note",
+        "ac_incident": "incident",
+    }.get(str(action), "other")
+
+
+def activity_details(activity: dict[str, Any]) -> str | None:
+    """Format human-readable details from Brightwheel's details_blob."""
+    blob = activity.get("details_blob")
+    if not isinstance(blob, dict) or not blob:
+        return None
+    skip_keys = {"state", "checked_in", "id", "object_id", "version"}
+    parts: list[str] = []
+    for k, v in blob.items():
+        if k in skip_keys or v is None or v == "" or v is False:
+            continue
+        if isinstance(v, bool):
+            parts.append(k.replace("_", " ").title())
+        elif isinstance(v, list):
+            items = [str(x).replace("_", " ").strip() for x in v if x]
+            if items:
+                parts.append(", ".join(items))
+        elif isinstance(v, (str, int, float)):
+            val = str(v).replace("_", " ").strip()
+            if val:
+                parts.append(val)
+    return " · ".join(parts) if parts else None
+
+
+def potty_events(activities: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Return potty activities, newest first."""
+    return [a for a in activities if a.get("action_type") == "ac_potty"]
+
+
+def last_potty(activities: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """Return the newest potty activity dict, if any."""
+    events = potty_events(activities)
+    return events[0] if events else None
+
+
+def today_potty_events(
+    activities: list[dict[str, Any]], now: datetime
+) -> list[dict[str, Any]]:
+    """Return today's potty activities, newest first."""
+    today = dt_util.as_local(now).date()
+    out: list[dict[str, Any]] = []
+    for a in potty_events(activities):
+        when = activity_time(a)
+        if when is not None and when.date() == today:
+            out.append(
+                {
+                    "time": when.isoformat(),
+                    "details": activity_details(a),
+                    "note": a.get("note"),
+                    "by": actor_name(a),
+                }
+            )
+    return out
 
 
 def image_url(activity: dict[str, Any]) -> str | None:
@@ -178,6 +249,7 @@ def today_activities(
             {
                 "time": when.isoformat(),
                 "type": friendly_type(activity),
+                "details": activity_details(activity),
                 "note": activity.get("note"),
                 "by": actor_name(activity),
             }

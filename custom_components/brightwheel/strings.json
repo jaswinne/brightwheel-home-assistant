@@ -76,6 +76,9 @@
       "last_check_out": {
         "name": "Last check-out"
       },
+      "last_potty": {
+        "name": "Last potty"
+      },
       "latest_activity": {
         "name": "Latest activity"
       }
@@ -96,9 +99,13 @@
             "state": {
               "check_in": "Check-in",
               "check_out": "Check-out",
+              "potty": "Potty",
+              "food": "Food",
+              "nap": "Nap",
               "photo": "Photo",
               "video": "Video",
               "note": "Note",
+              "incident": "Incident",
               "other": "Other"
             }
           }
