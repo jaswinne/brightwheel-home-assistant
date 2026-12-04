@@ -25,13 +25,15 @@ EVENT_TYPES = [
     "video",
     "note",
     "incident",
+    "message",
+    "form",
     "other",
 ]
 
 
 @dataclass
 class StudentData:
-    """Activities of one student."""
+    """Activities, latest message, and forms of one student."""
 
     student_id: str
     name: str
@@ -40,6 +42,8 @@ class StudentData:
     school_name: str | None = None
     enrollment_status: str | None = None
     profile_photo_url: str | None = None
+    latest_message: dict[str, Any] | None = None
+    forms: list[dict[str, Any]] = field(default_factory=list)
 
 
 def school_label(
@@ -257,6 +261,66 @@ def today_activities(
         if len(result) >= MAX_TODAY_ACTIVITIES:
             break
     return result
+
+
+def message_sender_name(message: dict[str, Any]) -> str | None:
+    """Return sender name from a v2 message dict."""
+    sender = message.get("sender")
+    if not isinstance(sender, dict):
+        return None
+    name = f"{sender.get('first_name') or ''} {sender.get('last_name') or ''}".strip()
+    return name or None
+
+
+def parse_thread_message(thread: dict[str, Any]) -> dict[str, Any] | None:
+    """Normalize a v2 message_threads item into a compact dict."""
+    msg = thread.get("message")
+    if not isinstance(msg, dict):
+        return None
+    msg_id = msg.get("object_id") or thread.get("object_id")
+    if not msg_id:
+        return None
+    created = msg.get("created_at")
+    when = dt_util.as_local(parsed) if (isinstance(created, str) and (parsed := dt_util.parse_datetime(created))) else None
+    body = (msg.get("body") or "").strip()
+    attachments = msg.get("attachments") or []
+    return {
+        "message_id": str(msg_id),
+        "thread_id": thread.get("thread_id"),
+        "body": body,
+        "by": message_sender_name(msg),
+        "time": when.isoformat() if when else created,
+        "read": msg.get("read"),
+        "broadcast": msg.get("broadcast"),
+        "attachments": attachments if isinstance(attachments, list) else [],
+    }
+
+
+def summarize_forms(forms: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Return (due_forms, all_forms) normalized summaries."""
+    all_forms: list[dict[str, Any]] = []
+    due_forms: list[dict[str, Any]] = []
+    done_states = {"accepted", "submitted", "completed", "approved"}
+    for f in forms:
+        fid = f.get("id") or f.get("form_id")
+        if not fid:
+            continue
+        state = str(f.get("state") or "").lower()
+        is_due = bool(f.get("is_due")) or (state not in done_states and not f.get("is_expired"))
+        item = {
+            "id": str(fid),
+            "form_id": f.get("form_id"),
+            "form_name": f.get("form_name") or "Form",
+            "form_type": f.get("form_type"),
+            "state": f.get("state"),
+            "is_due": is_due,
+            "due_date": f.get("due_date"),
+            "created_at": f.get("created_at"),
+        }
+        all_forms.append(item)
+        if is_due:
+            due_forms.append(item)
+    return due_forms, all_forms
 
 
 def latest_photo(

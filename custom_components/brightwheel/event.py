@@ -49,6 +49,16 @@ class BrightwheelActivityEvent(BrightwheelEntity, EventEntity):
             for a in (student.activities if student else [])
             if a.get("object_id")
         }
+        self._seen_messages: set[str] = (
+            {student.latest_message["message_id"]}
+            if (student and student.latest_message and student.latest_message.get("message_id"))
+            else set()
+        )
+        self._seen_forms: set[str] = {
+            str(f.get("id") or f.get("form_id"))
+            for f in (student.forms if student else [])
+            if (f.get("id") or f.get("form_id"))
+        }
 
     @callback
     def _handle_coordinator_update(self) -> None:
@@ -77,4 +87,30 @@ class BrightwheelActivityEvent(BrightwheelEntity, EventEntity):
                         "photo_url": image_url(activity),
                     },
                 )
+            msg = student.latest_message
+            if msg and msg.get("message_id") and msg["message_id"] not in self._seen_messages:
+                self._seen_messages.add(msg["message_id"])
+                self._trigger_event(
+                    "message",
+                    {
+                        "student_name": student.name,
+                        **msg,
+                    },
+                )
+            for form in student.forms:
+                fid = str(form.get("id") or form.get("form_id") or "")
+                if fid and fid not in self._seen_forms:
+                    self._seen_forms.add(fid)
+                    self._trigger_event(
+                        "form",
+                        {
+                            "student_name": student.name,
+                            "form_id": fid,
+                            "form_name": form.get("form_name"),
+                            "form_type": form.get("form_type"),
+                            "state": form.get("state"),
+                            "is_due": form.get("is_due"),
+                            "due_date": form.get("due_date"),
+                        },
+                    )
         self.async_write_ha_state()

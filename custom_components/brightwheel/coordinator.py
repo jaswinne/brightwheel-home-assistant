@@ -35,7 +35,13 @@ from .const import (
     SCHOOL_END_HOUR,
     SCHOOL_START_HOUR,
 )
-from .data import StudentData, profile_photo_url, school_label, sort_activities
+from .data import (
+    StudentData,
+    parse_thread_message,
+    profile_photo_url,
+    school_label,
+    sort_activities,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -95,6 +101,15 @@ class BrightwheelCoordinator(DataUpdateCoordinator[dict[str, StudentData]]):
             # already tomorrow there.
             end = dt_util.utcnow().date() + timedelta(days=1)
             start = end - timedelta(days=HISTORY_DAYS + 1)
+            threads_by_student: dict[str, dict[str, Any]] = {}
+            for thread in await self.api.async_get_message_threads():
+                stu = thread.get("student")
+                if not isinstance(stu, dict) or not stu.get("object_id"):
+                    continue
+                sid = str(stu["object_id"])
+                parsed_msg = parse_thread_message(thread)
+                if parsed_msg and sid not in threads_by_student:
+                    threads_by_student[sid] = parsed_msg
             result: dict[str, StudentData] = {}
             for student in self._students:
                 student_id = str(student["object_id"])
@@ -133,6 +148,7 @@ class BrightwheelCoordinator(DataUpdateCoordinator[dict[str, StudentData]]):
                     student_id,
                     type(student.get("profile_photo")).__name__,
                 )
+                forms = await self.api.async_get_submission_summaries(student_id)
                 result[student_id] = StudentData(
                     student_id=student_id,
                     name=name,
@@ -141,6 +157,8 @@ class BrightwheelCoordinator(DataUpdateCoordinator[dict[str, StudentData]]):
                     school_name=self._school_names.get(school_id),
                     enrollment_status=student.get("enrollment_status"),
                     profile_photo_url=profile_photo_url(student),
+                    latest_message=threads_by_student.get(student_id),
+                    forms=forms,
                 )
         except BrightwheelAuthError as err:
             raise ConfigEntryAuthFailed("Brightwheel login expired") from err

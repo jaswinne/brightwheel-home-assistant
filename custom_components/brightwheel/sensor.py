@@ -21,6 +21,7 @@ from .data import (
     friendly_type,
     last_check,
     last_potty,
+    summarize_forms,
     today_activities,
     today_potty_events,
 )
@@ -40,6 +41,8 @@ async def async_setup_entry(
         entities.append(BrightwheelLastCheckSensor(coordinator, student_id, False))
         entities.append(BrightwheelLastPottySensor(coordinator, student_id))
         entities.append(BrightwheelLatestActivitySensor(coordinator, student_id))
+        entities.append(BrightwheelLatestMessageSensor(coordinator, student_id))
+        entities.append(BrightwheelFormsDueSensor(coordinator, student_id))
     async_add_entities(entities)
 
 
@@ -139,4 +142,66 @@ class BrightwheelLastPottySensor(BrightwheelEntity, SensorEntity):
             "by": actor_name(newest) if newest else None,
             "today_count": len(today),
             "today": today,
+        }
+
+
+class BrightwheelLatestMessageSensor(BrightwheelEntity, SensorEntity):
+    """Most recent Brightwheel chat message for this student."""
+
+    _attr_icon = "mdi:message-text"
+
+    def __init__(self, coordinator: BrightwheelCoordinator, student_id: str) -> None:
+        """Initialize."""
+        super().__init__(coordinator, student_id, "latest_message")
+
+    @property
+    def native_value(self) -> str | None:
+        """Return a short preview of the newest message."""
+        student = self.student
+        if not student or not student.latest_message:
+            return None
+        body = student.latest_message.get("body") or ""
+        if body:
+            return body[:250]
+        atts = student.latest_message.get("attachments") or []
+        return f"({len(atts)} attachment(s))" if atts else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return full message metadata and attachments."""
+        student = self.student
+        if not student or not student.latest_message:
+            return {}
+        return dict(student.latest_message)
+
+
+class BrightwheelFormsDueSensor(BrightwheelEntity, SensorEntity):
+    """Number of pending/due school forms for this student."""
+
+    _attr_icon = "mdi:file-document-alert"
+
+    def __init__(self, coordinator: BrightwheelCoordinator, student_id: str) -> None:
+        """Initialize."""
+        super().__init__(coordinator, student_id, "forms_due")
+
+    @property
+    def native_value(self) -> int:
+        """Return count of due/pending forms."""
+        student = self.student
+        if not student:
+            return 0
+        due, _ = summarize_forms(student.forms)
+        return len(due)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return due and all form summaries."""
+        student = self.student
+        if not student:
+            return {}
+        due, all_forms = summarize_forms(student.forms)
+        return {
+            "total_forms": len(all_forms),
+            "due_forms": due,
+            "all_forms": all_forms,
         }

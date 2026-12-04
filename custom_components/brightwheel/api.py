@@ -19,7 +19,8 @@ import aiohttp
 
 _LOGGER = logging.getLogger(__name__)
 
-BASE_URL = "https://schools.mybrightwheel.com/api/v1"
+API_HOST = "https://schools.mybrightwheel.com"
+BASE_URL = f"{API_HOST}/api/v1"
 COOKIE_NAME = "_brightwheel_v2"
 TIMEOUT = 15
 
@@ -158,11 +159,12 @@ class BrightwheelApi:
         login: bool = False,
     ) -> tuple[dict[str, Any], str | None]:
         """Send a request, return (json body, cookie value if set)."""
+        url = f"{API_HOST}{path}" if path.startswith("/api/") else f"{BASE_URL}{path}"
         try:
             async with asyncio.timeout(TIMEOUT):
                 async with self._session.request(
                     method,
-                    f"{BASE_URL}{path}",
+                    url,
                     json=payload,
                     params=params,
                     headers=self._headers(authenticated),
@@ -410,3 +412,40 @@ class BrightwheelApi:
             },
         )
         return [a for a in data.get("activities") or [] if isinstance(a, dict)]
+
+    async def async_get_message_threads(
+        self, page_limit: int = 25
+    ) -> list[dict[str, Any]]:
+        """Return recent message threads via /api/v2 (best effort)."""
+        guardian_id = await self.async_get_guardian_id()
+        try:
+            data, _ = await self._request(
+                "GET",
+                f"/api/v2/guardians/{guardian_id}/message_threads",
+                params={"page_limit": page_limit},
+            )
+        except BrightwheelAuthError:
+            raise
+        except BrightwheelError:
+            return []
+        return [t for t in data.get("results") or [] if isinstance(t, dict)]
+
+    async def async_get_submission_summaries(
+        self, student_id: str, page_size: int = 25
+    ) -> list[dict[str, Any]]:
+        """Return student forms/documents via /api/v2 (best effort)."""
+        try:
+            data, _ = await self._request(
+                "GET",
+                f"/api/v2/students/{student_id}/submission_summaries",
+                params={"page_size": page_size},
+            )
+        except BrightwheelAuthError:
+            raise
+        except BrightwheelError:
+            return []
+        return [
+            f
+            for f in data.get("enrollment_form_submission_summaries") or []
+            if isinstance(f, dict)
+        ]

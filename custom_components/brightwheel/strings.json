@@ -81,6 +81,12 @@
       },
       "latest_activity": {
         "name": "Latest activity"
+      },
+      "latest_message": {
+        "name": "Latest message"
+      },
+      "forms_due": {
+        "name": "Forms due"
       }
     },
     "image": {
@@ -106,6 +112,8 @@
               "video": "Video",
               "note": "Note",
               "incident": "Incident",
+              "message": "Message",
+              "form": "Form",
               "other": "Other"
             }
           }
