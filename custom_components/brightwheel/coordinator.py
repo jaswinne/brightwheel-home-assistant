@@ -16,7 +16,12 @@ from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
-from .api import BrightwheelApi, BrightwheelAuthError, BrightwheelError
+from .api import (
+    BrightwheelApi,
+    BrightwheelAuthError,
+    BrightwheelError,
+    BrightwheelForbiddenError,
+)
 from .const import (
     CONF_ACTIVE_INTERVAL,
     CONF_EXCLUDED_STUDENTS,
@@ -112,7 +117,17 @@ class BrightwheelCoordinator(DataUpdateCoordinator[dict[str, StudentData]]):
                 )
                 if student_id in excluded:
                     continue
-                activities = await self.api.async_get_activities(student_id, start, end)
+                try:
+                    activities = await self.api.async_get_activities(
+                        student_id, start, end
+                    )
+                except BrightwheelForbiddenError:
+                    _LOGGER.info(
+                        "Skipping student %s (%s): no permission to read activities (e.g. Approved Pickup role)",
+                        name,
+                        student_id,
+                    )
+                    continue
                 _LOGGER.debug(
                     "profile_photo type for %s: %s",
                     student_id,

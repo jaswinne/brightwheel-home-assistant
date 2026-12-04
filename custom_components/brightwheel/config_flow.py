@@ -275,10 +275,10 @@ class BrightwheelConfigFlow(ConfigFlow, domain=DOMAIN):
         )
 
     async def async_step_reauth(
-        self, entry_data: Mapping[str, Any]
+        self, entry_data: Mapping[str, Any] | None = None
     ) -> ConfigFlowResult:
         """Start reauthentication with choice of password or browser cookie."""
-        self._email = entry_data.get(CONF_EMAIL, "")
+        self._email = self._get_reauth_entry().data.get(CONF_EMAIL, "")
         return self.async_show_menu(
             step_id="reauth",
             menu_options=["reauth_confirm", "cookie_login"],

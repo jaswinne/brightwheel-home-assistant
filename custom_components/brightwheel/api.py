@@ -45,6 +45,10 @@ class BrightwheelAuthError(BrightwheelError):
     """Authentication failed or expired."""
 
 
+class BrightwheelForbiddenError(BrightwheelError):
+    """Authenticated user lacks permission for this specific resource (e.g. Approved Pickup)."""
+
+
 class BrightwheelConnectionError(BrightwheelError):
     """Brightwheel could not be reached or temporarily blocked the request."""
 
@@ -188,6 +192,21 @@ class BrightwheelApi:
                 f"Brightwheel temporarily blocked request (HTTP {status})"
             )
 
+        if status == 403 and (
+            "E2094" in text
+            or "E1203" in text
+            or "not permitted" in text.lower()
+            or "not authorized to access this resource" in text.lower()
+        ):
+            _LOGGER.debug(
+                "Brightwheel resource forbidden on %s %s (HTTP 403): %s",
+                method,
+                path,
+                _safe_excerpt(text),
+            )
+            raise BrightwheelForbiddenError(
+                f"Not permitted to access {path}"
+            )
         if status in (401, 403) or "E1200" in text:
             _LOGGER.warning(
                 "Brightwheel auth rejected on %s %s (HTTP %s): %s",
