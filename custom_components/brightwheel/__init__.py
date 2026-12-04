@@ -1,6 +1,7 @@
 """The Brightwheel integration.
 
 Modified 2026 by sNNNeaker: email/2FA login, new entities.
+Enhanced fork: persist rotated session cookies/CSRF back to ConfigEntry.
 """
 
 from __future__ import annotations
@@ -31,12 +32,30 @@ PLATFORMS = [
 
 async def async_setup_entry(hass: HomeAssistant, entry: BrightwheelConfigEntry) -> bool:
     """Set up Brightwheel from a config entry."""
+
+    def _persist_credentials(updated: dict[str, str | None]) -> None:
+        new_data = dict(entry.data)
+        changed = False
+        for key, conf_key in (
+            ("token", CONF_TOKEN),
+            ("cookie", CONF_COOKIE),
+            ("csrf", CONF_CSRF),
+            ("guardian_id", CONF_GUARDIAN_ID),
+        ):
+            val = updated.get(key)
+            if val and new_data.get(conf_key) != val:
+                new_data[conf_key] = val
+                changed = True
+        if changed:
+            hass.config_entries.async_update_entry(entry, data=new_data)
+
     api = BrightwheelApi(
         async_create_clientsession(hass),
         token=entry.data.get(CONF_TOKEN),
         cookie=entry.data.get(CONF_COOKIE),
         csrf=entry.data.get(CONF_CSRF),
         guardian_id=entry.data.get(CONF_GUARDIAN_ID),
+        on_credentials_updated=_persist_credentials,
     )
     coordinator = BrightwheelCoordinator(hass, entry, api)
     await coordinator.async_config_entry_first_refresh()
@@ -44,7 +63,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: BrightwheelConfigEntry) 
     _remove_excluded_devices(hass, entry)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
-    # Reload only when the options change (token updates modify entry.data).
+    # Reload only when the options change (token/cookie updates modify entry.data).
     options_at_setup = dict(entry.options)
 
     async def _async_options_updated(

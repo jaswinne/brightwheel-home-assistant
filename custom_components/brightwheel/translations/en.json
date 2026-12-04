@@ -2,6 +2,14 @@
   "config": {
     "step": {
       "user": {
+        "title": "Brightwheel sign-in method",
+        "description": "Sign in with email/password (2FA) or paste a browser session cookie if automated login is blocked.",
+        "menu_options": {
+          "password_login": "Email & password (2FA)",
+          "cookie_login": "Browser session cookie (_brightwheel_v2)"
+        }
+      },
+      "password_login": {
         "title": "Brightwheel login",
         "description": "Sign in with your Brightwheel parent account. Your password is not stored.",
         "data": {
@@ -9,11 +17,28 @@
           "password": "Password"
         }
       },
+      "cookie_login": {
+        "title": "Brightwheel browser session cookie",
+        "description": "Sign into schools.mybrightwheel.com in your browser, open DevTools -> Application -> Cookies, and paste the _brightwheel_v2 cookie value below.",
+        "data": {
+          "cookie": "_brightwheel_v2 cookie value",
+          "csrf": "X-CSRF-Token (optional)",
+          "token": "X-Parse-Session-Token (optional)"
+        }
+      },
       "two_factor": {
         "title": "Brightwheel emailed you a code",
         "description": "Enter the verification code Brightwheel just sent to your email.",
         "data": {
           "code": "Code"
+        }
+      },
+      "reauth": {
+        "title": "Re-authenticate Brightwheel",
+        "description": "Your Brightwheel session expired. Choose how to sign back in.",
+        "menu_options": {
+          "reauth_confirm": "Email & password (2FA)",
+          "cookie_login": "Browser session cookie (_brightwheel_v2)"
         }
       },
       "reauth_confirm": {
@@ -25,9 +50,10 @@
       }
     },
     "error": {
-      "invalid_auth": "Invalid email or password.",
+      "invalid_auth": "Invalid email or password (check Settings -> System -> Logs for exact Brightwheel response).",
+      "invalid_cookie": "Session cookie was rejected or expired. Copy a fresh _brightwheel_v2 cookie from schools.mybrightwheel.com.",
       "invalid_code": "Invalid or expired code.",
-      "cannot_connect": "Cannot connect to Brightwheel.",
+      "cannot_connect": "Cannot connect to Brightwheel (or temporarily rate-limited).",
       "no_students": "No children found for this account.",
       "unknown": "Unexpected error."
     },
@@ -86,7 +112,8 @@
         "title": "Options",
         "menu_options": {
           "students": "Students",
-          "photos": "Photo sources"
+          "photos": "Photo sources",
+          "polling": "Polling schedule"
         }
       },
       "students": {
@@ -99,6 +126,15 @@
       "photos": {
         "title": "Photo sources",
         "description": "One picture source per student. Leave a field empty to use this integration's own photo, or pick another image entity to show its picture instead. Students whose device is disabled are not listed."
+      },
+      "polling": {
+        "title": "Polling schedule",
+        "description": "Poll more frequently during weekday school hours (Mon-Fri 7:00-18:00) and back off overnight/weekends to keep Brightwheel sessions healthy.",
+        "data": {
+          "school_hours_only": "Slow down polling outside weekday school hours",
+          "active_interval": "School-hours polling interval (minutes)",
+          "off_hours_interval": "Off-hours & weekend polling interval (minutes)"
+        }
       }
     },
     "abort": {

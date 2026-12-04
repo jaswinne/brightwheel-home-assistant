@@ -1,6 +1,7 @@
 """Config flow for Brightwheel integration.
 
 Modified 2026 by sNNNeaker: email/2FA login, new entities.
+Enhanced fork: browser cookie login/reauth fallback and polling schedule options.
 """
 
 from __future__ import annotations
@@ -22,6 +23,10 @@ from homeassistant.config_entries import (
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.aiohttp_client import async_create_clientsession
 from homeassistant.helpers.selector import (
+    BooleanSelector,
+    NumberSelector,
+    NumberSelectorConfig,
+    NumberSelectorMode,
     SelectOptionDict,
     SelectSelector,
     SelectSelectorConfig,
@@ -38,15 +43,21 @@ from .api import (
     BrightwheelError,
 )
 from .const import (
+    CONF_ACTIVE_INTERVAL,
     CONF_CODE,
     CONF_COOKIE,
     CONF_CSRF,
     CONF_EMAIL,
     CONF_EXCLUDED_STUDENTS,
     CONF_GUARDIAN_ID,
+    CONF_OFF_HOURS_INTERVAL,
     CONF_PASSWORD,
+    CONF_SCHOOL_HOURS_ONLY,
     CONF_STUDENTS,
     CONF_TOKEN,
+    DEFAULT_ACTIVE_INTERVAL,
+    DEFAULT_OFF_HOURS_INTERVAL,
+    DEFAULT_SCHOOL_HOURS_ONLY,
     DOMAIN,
 )
 from .photo_source import (
@@ -62,7 +73,7 @@ PASSWORD_SELECTOR = TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWO
 
 
 class BrightwheelConfigFlow(ConfigFlow, domain=DOMAIN):
-    """Handle a config flow for Brightwheel (email, password, emailed code)."""
+    """Handle a config flow for Brightwheel (email/2FA or browser session cookie)."""
 
     VERSION = 1
 
@@ -102,6 +113,15 @@ class BrightwheelConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
+        """Choose between email/password login or browser cookie login."""
+        return self.async_show_menu(
+            step_id="user",
+            menu_options=["password_login", "cookie_login"],
+        )
+
+    async def async_step_password_login(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
         """Ask for email and password."""
         errors: dict[str, str] = {}
         if user_input is not None:
@@ -112,11 +132,64 @@ class BrightwheelConfigFlow(ConfigFlow, domain=DOMAIN):
             else:
                 return await self._async_next_after_start()
         return self.async_show_form(
-            step_id="user",
+            step_id="password_login",
             data_schema=vol.Schema(
                 {
                     vol.Required(CONF_EMAIL, default=self._email): str,
                     vol.Required(CONF_PASSWORD): PASSWORD_SELECTOR,
+                }
+            ),
+            errors=errors,
+        )
+
+    async def async_step_cookie_login(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Authenticate using a browser _brightwheel_v2 session cookie."""
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            api = BrightwheelApi(async_create_clientsession(self.hass))
+            try:
+                creds = await api.async_validate_cookie(
+                    cookie=user_input[CONF_COOKIE],
+                    csrf=user_input.get(CONF_CSRF),
+                    token=user_input.get(CONF_TOKEN),
+                )
+                students = await api.async_get_students()
+            except BrightwheelAuthError:
+                errors["base"] = "invalid_cookie"
+            except BrightwheelConnectionError:
+                errors["base"] = "cannot_connect"
+            except BrightwheelError:
+                errors["base"] = "unknown"
+            else:
+                if not students:
+                    errors["base"] = "no_students"
+                else:
+                    email = creds.get("email") or self._email or "brightwheel"
+                    data = {
+                        CONF_EMAIL: email,
+                        CONF_TOKEN: creds["token"],
+                        CONF_COOKIE: creds["cookie"],
+                        CONF_CSRF: creds["csrf"],
+                        CONF_GUARDIAN_ID: creds["guardian_id"],
+                    }
+                    await self.async_set_unique_id(creds["guardian_id"])
+                    if self.source == SOURCE_REAUTH:
+                        self._abort_if_unique_id_mismatch(reason="wrong_account")
+                        return self.async_update_reload_and_abort(
+                            self._get_reauth_entry(), data_updates=data
+                        )
+                    self._abort_if_unique_id_configured()
+                    return self.async_create_entry(title=email, data=data)
+
+        return self.async_show_form(
+            step_id="cookie_login",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(CONF_COOKIE): PASSWORD_SELECTOR,
+                    vol.Optional(CONF_CSRF): str,
+                    vol.Optional(CONF_TOKEN): PASSWORD_SELECTOR,
                 }
             ),
             errors=errors,
@@ -166,7 +239,9 @@ class BrightwheelConfigFlow(ConfigFlow, domain=DOMAIN):
             if errors is not None:
                 return None
             return self.async_show_form(
-                step_id="reauth_confirm" if self.source == SOURCE_REAUTH else "user",
+                step_id="reauth_confirm"
+                if self.source == SOURCE_REAUTH
+                else "password_login",
                 data_schema=self._password_schema(),
                 description_placeholders={"email": self._email},
                 errors=local_errors,
@@ -202,8 +277,12 @@ class BrightwheelConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_reauth(
         self, entry_data: Mapping[str, Any]
     ) -> ConfigFlowResult:
-        """Start reauthentication."""
-        return await self.async_step_reauth_confirm()
+        """Start reauthentication with choice of password or browser cookie."""
+        self._email = entry_data.get(CONF_EMAIL, "")
+        return self.async_show_menu(
+            step_id="reauth",
+            menu_options=["reauth_confirm", "cookie_login"],
+        )
 
     async def async_step_reauth_confirm(
         self, user_input: dict[str, Any] | None = None
@@ -243,13 +322,15 @@ def _photo_students(
 
 
 class BrightwheelOptionsFlow(OptionsFlow):
-    """Options: which students are set up, and their photo sources."""
+    """Options: students, photo sources, and school-hours polling schedule."""
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """Show the options menu."""
-        return self.async_show_menu(step_id="init", menu_options=["students", "photos"])
+        return self.async_show_menu(
+            step_id="init", menu_options=["students", "photos", "polling"]
+        )
 
     async def async_step_students(
         self, user_input: dict[str, Any] | None = None
@@ -321,4 +402,60 @@ class BrightwheelOptionsFlow(OptionsFlow):
             )
         return self.async_show_form(
             step_id="photos", data_schema=photo_schema(fields, sources)
+        )
+
+    async def async_step_polling(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Configure school-hours-aware polling intervals."""
+        opts = self.config_entry.options
+        if user_input is not None:
+            return self.async_create_entry(
+                data={
+                    **opts,
+                    CONF_SCHOOL_HOURS_ONLY: bool(user_input[CONF_SCHOOL_HOURS_ONLY]),
+                    CONF_ACTIVE_INTERVAL: int(user_input[CONF_ACTIVE_INTERVAL]),
+                    CONF_OFF_HOURS_INTERVAL: int(user_input[CONF_OFF_HOURS_INTERVAL]),
+                }
+            )
+        return self.async_show_form(
+            step_id="polling",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(
+                        CONF_SCHOOL_HOURS_ONLY,
+                        default=opts.get(
+                            CONF_SCHOOL_HOURS_ONLY, DEFAULT_SCHOOL_HOURS_ONLY
+                        ),
+                    ): BooleanSelector(),
+                    vol.Required(
+                        CONF_ACTIVE_INTERVAL,
+                        default=opts.get(
+                            CONF_ACTIVE_INTERVAL, DEFAULT_ACTIVE_INTERVAL
+                        ),
+                    ): NumberSelector(
+                        NumberSelectorConfig(
+                            min=5,
+                            max=60,
+                            step=5,
+                            unit_of_measurement="min",
+                            mode=NumberSelectorMode.BOX,
+                        )
+                    ),
+                    vol.Required(
+                        CONF_OFF_HOURS_INTERVAL,
+                        default=opts.get(
+                            CONF_OFF_HOURS_INTERVAL, DEFAULT_OFF_HOURS_INTERVAL
+                        ),
+                    ): NumberSelector(
+                        NumberSelectorConfig(
+                            min=15,
+                            max=360,
+                            step=15,
+                            unit_of_measurement="min",
+                            mode=NumberSelectorMode.BOX,
+                        )
+                    ),
+                }
+            ),
         )

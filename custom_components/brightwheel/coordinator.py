@@ -1,6 +1,7 @@
 """DataUpdateCoordinator for Brightwheel.
 
 Modified 2026 by sNNNeaker: email/2FA login, new entities.
+Enhanced fork: school-hours-aware dynamic polling interval.
 """
 
 from __future__ import annotations
@@ -16,12 +17,40 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 from homeassistant.util import dt as dt_util
 
 from .api import BrightwheelApi, BrightwheelAuthError, BrightwheelError
-from .const import CONF_EXCLUDED_STUDENTS, DOMAIN, HISTORY_DAYS, SCAN_INTERVAL
+from .const import (
+    CONF_ACTIVE_INTERVAL,
+    CONF_EXCLUDED_STUDENTS,
+    CONF_OFF_HOURS_INTERVAL,
+    CONF_SCHOOL_HOURS_ONLY,
+    DEFAULT_ACTIVE_INTERVAL,
+    DEFAULT_OFF_HOURS_INTERVAL,
+    DEFAULT_SCHOOL_HOURS_ONLY,
+    DOMAIN,
+    HISTORY_DAYS,
+    SCHOOL_END_HOUR,
+    SCHOOL_START_HOUR,
+)
 from .data import StudentData, profile_photo_url, school_label, sort_activities
 
 _LOGGER = logging.getLogger(__name__)
 
 type BrightwheelConfigEntry = ConfigEntry[BrightwheelCoordinator]
+
+
+def compute_poll_interval(options: dict[str, Any]) -> timedelta:
+    """Return active interval during weekday school hours, slower off-hours."""
+    school_hours_only = options.get(CONF_SCHOOL_HOURS_ONLY, DEFAULT_SCHOOL_HOURS_ONLY)
+    active_min = max(5, int(options.get(CONF_ACTIVE_INTERVAL, DEFAULT_ACTIVE_INTERVAL)))
+    off_min = max(
+        active_min, int(options.get(CONF_OFF_HOURS_INTERVAL, DEFAULT_OFF_HOURS_INTERVAL))
+    )
+    if not school_hours_only:
+        return timedelta(minutes=active_min)
+
+    now = dt_util.now()
+    is_weekday = now.weekday() < 5
+    in_school_hours = SCHOOL_START_HOUR <= now.hour < SCHOOL_END_HOUR
+    return timedelta(minutes=active_min if (is_weekday and in_school_hours) else off_min)
 
 
 class BrightwheelCoordinator(DataUpdateCoordinator[dict[str, StudentData]]):
@@ -41,7 +70,7 @@ class BrightwheelCoordinator(DataUpdateCoordinator[dict[str, StudentData]]):
             _LOGGER,
             name=DOMAIN,
             config_entry=entry,
-            update_interval=SCAN_INTERVAL,
+            update_interval=compute_poll_interval(dict(entry.options)),
         )
         self.api = api
         self._students: list[dict[str, Any]] = []
@@ -51,6 +80,7 @@ class BrightwheelCoordinator(DataUpdateCoordinator[dict[str, StudentData]]):
 
     async def _async_update_data(self) -> dict[str, StudentData]:
         """Fetch recent activities for every student that is set up."""
+        self.update_interval = compute_poll_interval(dict(self.config_entry.options))
         excluded = set(self.config_entry.options.get(CONF_EXCLUDED_STUDENTS, []))
         try:
             if not self._students:
