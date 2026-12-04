@@ -50,8 +50,17 @@ class BrightwheelLatestPhoto(BrightwheelEntity, ImageEntity):
     def _update_image(self) -> None:
         student = self.student
         url, when = latest_photo(student.activities) if student else (None, None)
-        self._attr_image_url = url
+        if url != self._attr_image_url:
+            self._attr_image_url = url
+            self._cached_image = None
         self._attr_image_last_updated = when
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        """Expose the current photo URL for downstream automations."""
+        if self._attr_image_url:
+            return {"photo_url": self._attr_image_url}
+        return None
 
     @callback
     def _handle_coordinator_update(self) -> None:
