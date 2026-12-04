@@ -87,6 +87,9 @@
       },
       "forms_due": {
         "name": "Forms due"
+      },
+      "open_signups": {
+        "name": "Open sign-ups"
       }
     },
     "image": {
@@ -115,6 +118,16 @@
               "message": "Message",
               "form": "Form",
               "other": "Other"
+            }
+          }
+        }
+      },
+      "signups": {
+        "name": "Sign-up sheets",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "new_signup": "New sign-up sheet"
             }
           }
         }

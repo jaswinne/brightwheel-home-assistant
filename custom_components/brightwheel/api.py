@@ -449,3 +449,19 @@ class BrightwheelApi:
             for f in data.get("enrollment_form_submission_summaries") or []
             if isinstance(f, dict)
         ]
+
+    async def async_get_signup_sheets(
+        self, page_size: int = 25
+    ) -> list[dict[str, Any]]:
+        """Return parent sign-up sheets via /api/v2 (best effort)."""
+        try:
+            data, _ = await self._request(
+                "GET",
+                "/api/v2/sign_up/sheets/parent_summary",
+                params={"page_size": page_size},
+            )
+        except BrightwheelAuthError:
+            raise
+        except BrightwheelError:
+            return []
+        return [s for s in data.get("results") or [] if isinstance(s, dict)]

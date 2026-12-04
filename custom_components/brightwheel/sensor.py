@@ -10,9 +10,12 @@ from typing import Any
 
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
 
+from .const import DOMAIN
 from .coordinator import BrightwheelConfigEntry, BrightwheelCoordinator
 from .data import (
     activity_details,
@@ -22,6 +25,7 @@ from .data import (
     last_check,
     last_potty,
     summarize_forms,
+    summarize_signups,
     today_activities,
     today_potty_events,
 )
@@ -43,6 +47,7 @@ async def async_setup_entry(
         entities.append(BrightwheelLatestActivitySensor(coordinator, student_id))
         entities.append(BrightwheelLatestMessageSensor(coordinator, student_id))
         entities.append(BrightwheelFormsDueSensor(coordinator, student_id))
+    entities.append(BrightwheelOpenSignupsSensor(coordinator, entry.entry_id))
     async_add_entities(entities)
 
 
@@ -204,4 +209,44 @@ class BrightwheelFormsDueSensor(BrightwheelEntity, SensorEntity):
             "total_forms": len(all_forms),
             "due_forms": due,
             "all_forms": all_forms,
+        }
+
+
+class BrightwheelOpenSignupsSensor(
+    CoordinatorEntity[BrightwheelCoordinator], SensorEntity
+):
+    """Number of upcoming Brightwheel sign-up sheets you haven't signed up for yet."""
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "open_signups"
+    _attr_icon = "mdi:clipboard-text-clock"
+
+    def __init__(self, coordinator: BrightwheelCoordinator, entry_id: str) -> None:
+        """Initialize."""
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{entry_id}_open_signups"
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, f"{entry_id}_account")},
+            name="Brightwheel Account",
+            manufacturer="Brightwheel",
+        )
+
+    @property
+    def native_value(self) -> int:
+        """Return count of upcoming open sign-up sheets not yet signed up for."""
+        today_iso = dt_util.now().date().isoformat()
+        open_upcoming, _ = summarize_signups(self.coordinator.signup_sheets, today_iso)
+        return len(open_upcoming)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return upcoming open and all upcoming sign-up sheets."""
+        today_iso = dt_util.now().date().isoformat()
+        open_upcoming, all_upcoming = summarize_signups(
+            self.coordinator.signup_sheets, today_iso
+        )
+        return {
+            "open_upcoming": open_upcoming,
+            "all_upcoming": all_upcoming,
+            "total_sheets": len(self.coordinator.signup_sheets),
         }

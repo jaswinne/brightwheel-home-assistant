@@ -88,6 +88,7 @@ class BrightwheelCoordinator(DataUpdateCoordinator[dict[str, StudentData]]):
         self._school_names: dict[str, str | None] = {}
         # Every student on the account (id -> "name – school"), for the options.
         self.all_students: dict[str, str] = {}
+        self.signup_sheets: list[dict[str, Any]] = []
 
     async def _async_update_data(self) -> dict[str, StudentData]:
         """Fetch recent activities for every student that is set up."""
@@ -110,6 +111,11 @@ class BrightwheelCoordinator(DataUpdateCoordinator[dict[str, StudentData]]):
                 parsed_msg = parse_thread_message(thread)
                 if parsed_msg and sid not in threads_by_student:
                     threads_by_student[sid] = parsed_msg
+            self.signup_sheets = await self.api.async_get_signup_sheets()
+            for sheet in self.signup_sheets:
+                sch = sheet.get("school")
+                if isinstance(sch, dict) and sch.get("id") and sch.get("name"):
+                    self._school_names.setdefault(str(sch["id"]), str(sch["name"]).strip())
             result: dict[str, StudentData] = {}
             for student in self._students:
                 student_id = str(student["object_id"])

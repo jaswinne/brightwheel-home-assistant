@@ -323,6 +323,42 @@ def summarize_forms(forms: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], 
     return due_forms, all_forms
 
 
+def summarize_signups(
+    sheets: list[dict[str, Any]], today_iso: str
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Return (open_upcoming, all_upcoming) normalized sign-up sheet summaries."""
+    open_upcoming: list[dict[str, Any]] = []
+    all_upcoming: list[dict[str, Any]] = []
+    for s in sheets:
+        sid = s.get("id")
+        if not sid:
+            continue
+        slot_dates = [str(d) for d in (s.get("slot_dates") or []) if d]
+        # Treat sheets with no slot_dates or with any date >= today as upcoming.
+        is_upcoming = (not slot_dates) or any(d >= today_iso for d in slot_dates)
+        if not is_upcoming:
+            continue
+        creator = s.get("created_by") if isinstance(s.get("created_by"), dict) else {}
+        by = f"{creator.get('first_name') or ''} {creator.get('last_name') or ''}".strip() or None
+        school = s.get("school") if isinstance(s.get("school"), dict) else {}
+        avail = int(s.get("available_spot_count") or 0)
+        item = {
+            "id": str(sid),
+            "name": (s.get("name") or "Sign-up").strip(),
+            "description": (s.get("description") or "").strip(),
+            "slot_dates": slot_dates,
+            "available_spots": avail,
+            "signed_up": bool(s.get("signed_up")),
+            "school": school.get("name"),
+            "by": by,
+            "created_at": s.get("created_at"),
+        }
+        all_upcoming.append(item)
+        if avail > 0 and not item["signed_up"]:
+            open_upcoming.append(item)
+    return open_upcoming, all_upcoming
+
+
 def latest_photo(
     activities: list[dict[str, Any]],
 ) -> tuple[str | None, datetime | None]:

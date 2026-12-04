@@ -7,8 +7,11 @@ from __future__ import annotations
 
 from homeassistant.components.event import EventEntity
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
+from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
+from .const import DOMAIN
 from .coordinator import BrightwheelConfigEntry, BrightwheelCoordinator
 from .data import (
     EVENT_TYPES,
@@ -29,10 +32,12 @@ async def async_setup_entry(
 ) -> None:
     """Set up event entities."""
     coordinator = entry.runtime_data
-    async_add_entities(
+    entities: list[EventEntity] = [
         BrightwheelActivityEvent(coordinator, student_id)
         for student_id in coordinator.data
-    )
+    ]
+    entities.append(BrightwheelSignupsEvent(coordinator, entry.entry_id))
+    async_add_entities(entities)
 
 
 class BrightwheelActivityEvent(BrightwheelEntity, EventEntity):
@@ -113,4 +118,55 @@ class BrightwheelActivityEvent(BrightwheelEntity, EventEntity):
                             "due_date": form.get("due_date"),
                         },
                     )
+        self.async_write_ha_state()
+
+
+class BrightwheelSignupsEvent(CoordinatorEntity[BrightwheelCoordinator], EventEntity):
+    """Fires whenever the school publishes a new sign-up sheet."""
+
+    _attr_has_entity_name = True
+    _attr_translation_key = "signups"
+    _attr_event_types = ["new_signup"]
+
+    def __init__(self, coordinator: BrightwheelCoordinator, entry_id: str) -> None:
+        """Initialize and seed seen sheet IDs."""
+        super().__init__(coordinator)
+        self._attr_unique_id = f"{entry_id}_signups_event"
+        self._attr_device_info = DeviceInfo(
+            identifiers={(DOMAIN, f"{entry_id}_account")},
+            name="Brightwheel Account",
+            manufacturer="Brightwheel",
+        )
+        self._seen_sheets: set[str] = {
+            str(s["id"]) for s in coordinator.signup_sheets if s.get("id")
+        }
+
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        """Trigger event for unseen sign-up sheets."""
+        for sheet in self.coordinator.signup_sheets:
+            sid = str(sheet.get("id") or "")
+            if sid and sid not in self._seen_sheets:
+                self._seen_sheets.add(sid)
+                creator = (
+                    sheet.get("created_by")
+                    if isinstance(sheet.get("created_by"), dict)
+                    else {}
+                )
+                by = (
+                    f"{creator.get('first_name') or ''} {creator.get('last_name') or ''}".strip()
+                    or None
+                )
+                self._trigger_event(
+                    "new_signup",
+                    {
+                        "sheet_id": sid,
+                        "name": (sheet.get("name") or "Sign-up").strip(),
+                        "description": (sheet.get("description") or "").strip(),
+                        "slot_dates": sheet.get("slot_dates") or [],
+                        "available_spots": sheet.get("available_spot_count"),
+                        "signed_up": bool(sheet.get("signed_up")),
+                        "by": by,
+                    },
+                )
         self.async_write_ha_state()
